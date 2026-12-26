@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>قروبات الألعاب</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#0b1220;color:#fff;margin:0;padding:14px}
+  .box{max-width:640px;margin:auto}
+  .card{background:#17233b;padding:16px;border-radius:16px;margin-bottom:14px}
+  input,button{padding:11px;border-radius:10px;border:0;font-size:15px}
+  input{width:92%;margin:6px 0}
+  button{background:#00e676;color:#06281a;font-weight:bold;cursor:pointer;margin:4px}
+  button.alt{background:#334155;color:#fff}
+  button.danger{background:#ef4444;color:#fff}
+  .msg{color:#fbbf24;min-height:20px}
+  .cats{display:flex;gap:6px;flex-wrap:wrap}
+  .cats button{background:#334155;color:#fff;flex:1;min-width:100px}
+  .cats button.on{background:#00e676;color:#06281a}
+  .chatBox{height:46vh;overflow-y:auto;background:#0f1a2e;border-radius:14px;padding:12px;margin-top:12px}
+  .bubble{max-width:80%;padding:9px 12px;border-radius:14px;margin:7px 0;word-wrap:break-word}
+  .mine{background:#00e676;color:#06281a;margin-right:auto;border-bottom-left-radius:4px}
+  .theirs{background:#26354f;margin-left:auto;border-bottom-right-radius:4px}
+  .who{font-size:11px;opacity:.75;margin-bottom:3px}
+  .sendRow{display:flex;gap:6px;margin-top:10px}
+  .sendRow input{flex:1;width:auto;margin:0}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="card" style="text-align:center">
+    <h1>🎮 قروبات الألعاب</h1>
+    <div id="auth">
+      <input id="username" placeholder="اليوزر نيم (نفس حسابك القديم)">
+      <input id="password" type="password" placeholder="الباسورد">
+      <br>
+      <button id="loginBtn">دخول</button>
+      <button id="registerBtn" class="alt">حساب جديد</button>
+      <p class="msg" id="msg"></p>
+    </div>
+    <div id="userBar" style="display:none">
+      هلا <b id="player"></b>
+      <button id="logoutBtn" class="alt">خروج</button>
+    </div>
+  </div>
+
+  <div class="card" id="randomCard" style="display:none">
+    <h2>🎲 شات عشوائي</h2>
+    <p id="randomStatus">اختر لعبة من تحت ثم ابحث عن شخص يسولف معك عنها.</p>
+    <button id="findBtn">ابحث عن شخص</button>
+    <button id="nextBtn" class="alt" style="display:none">التالي ⏭️</button>
+    <button id="stopBtn" class="danger" style="display:none">إنهاء</button>
+    <div class="chatBox" id="privateChat" style="display:none"></div>
+    <div class="sendRow" id="privateSend" style="display:none">
+      <input id="privateText" placeholder="اكتب رسالتك..." maxlength="500">
+      <button id="privateSendBtn">إرسال</button>
+    </div>
+  </div>
+
+  <div class="card" id="chatCard" style="display:none">
+    <h2>👥 قروبات الألعاب</h2>
+    <div class="cats" id="cats">
+      <button data-cat="rocket" class="on">🚗 روكيت ليق</button>
+      <button data-cat="fc">⚽ فيفا</button>
+      <button data-cat="fortnite">🏝️ فورت نايت</button>
+      <button data-cat="cod">🔫 كود</button>
+      <button data-cat="general">💬 سوالف</button>
+    </div>
+    <div class="chatBox" id="chat"><p style="text-align:center;opacity:.6">جاري التحميل...</p></div>
+    <div class="sendRow">
+      <input id="text" placeholder="اكتب رسالتك بالقروب..." maxlength="500">
+      <button id="sendBtn">إرسال</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import { getFirestore, collection, doc, addDoc, setDoc, deleteDoc, updateDoc, runTransaction,
+  query, where, orderBy, limit, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDy8YIVoz8x3DpilTDS38AoGPsR8op68xo",
+  authDomain: "gemr-3fba7.firebaseapp.com",
+  projectId: "gemr-3fba7",
+  storageBucket: "gemr-3fba7.firebasestorage.app",
+  messagingSenderId: "813893315479",
+  appId: "1:813893315479:web:f103866ac92bf384c832d2",
+  measurementId: "G-8T3005D9KS"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const CAT_AR = {rocket:"روكيت ليق",fc:"فيفا",fortnite:"فورت نايت",cod:"كود",general:"سوالف"};
+let user=null, cat="rocket", allMsgs=[], privateMsgs=[];
+let searching=false, currentChat=null, claiming=false;
+const esc = s => s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const myName = () => user.email.split("@")[0];
+
+/* ===== قروبات الألعاب ===== */
+function renderChat(){
+  const msgs = allMsgs.filter(m=>m.cat===cat);
+  $("chat").innerHTML = msgs.length ? msgs.map(m=>`
+    <div class="bubble ${user&&m.uid===user.uid?"mine":"theirs"}">
+      <div class="who">${esc(m.name)}</div>${esc(m.text)}
+    </div>`).join("")
+    : `<p style="text-align:center;opacity:.6">لسا ما أحد تكلم هنا، كن أول واحد</p>`;
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+onSnapshot(query(collection(db,"messages"),orderBy("createdAt","asc"),limit(200)),snap=>{
+  allMsgs = snap.docs.map(d=>d.data()); renderChat();
+});
+$("cats").onclick = e => {
+  if(e.target.dataset.cat){
+    cat = e.target.dataset.cat;
+    document.querySelectorAll("#cats button").forEach(b=>b.classList.toggle("on",b===e.target));
+    renderChat();
+  }
+};
+async function sendGroup(){
+  const text = $("text").value.trim();
+  if(!text||!user) return;
+  $("text").value="";
+  await addDoc(collection(db,"messages"),{uid:user.uid,name:myName(),cat,text,createdAt:serverTimestamp()});
+}
+$("sendBtn").onclick = sendGroup;
+$("text").onkeydown = e=>{ if(e.key==="Enter") sendGroup(); };
+
+/* ===== الشات العشوائي ===== */
+function setRandomUI(){
+  $("findBtn").style.display = (!searching && !currentChat) ? "inline-block" : "none";
+  $("nextBtn").style.display = currentChat ? "inline-block" : "none";
+  $("stopBtn").style.display = (searching || currentChat) ? "inline-block" : "none";
+  $("privateChat").style.display = currentChat ? "block" : "none";
+  $("privateSend").style.display = currentChat ? "flex" : "none";
+}
+function renderPrivate(){
+  if(!currentChat) return;
+  const msgs = privateMsgs.filter(m=>m.chatId===currentChat.id);
+  $("privateChat").innerHTML = msgs.length ? msgs.map(m=>`
+    <div class="bubble ${m.uid===user.uid?"mine":"theirs"}">
+      <div class="who">${esc(m.name)}</div>${esc(m.text)}
+    </div>`).join("")
+    : `<p style="text-align:center;opacity:.6">اتصلت بشخص، قل هلا 👋</p>`;
+  $("privateChat").scrollTop = $("privateChat").scrollHeight;
+}
+onSnapshot(query(collection(db,"privateMessages"),orderBy("createdAt","asc"),limit(300)),snap=>{
+  privateMsgs = snap.docs.map(d=>d.data()); renderPrivate();
+},()=>{});
+
+/* إذا أحد ربطني بمحادثة */
+let unsubChats=null;
+function listenMyChats(){
+  if(unsubChats) unsubChats();
+  const q = query(collection(db,"chats"),where("participants","array-contains",user.uid));
+  unsubChats = onSnapshot(q,snap=>{
+    const active = snap.docs.map(d=>({id:d.id,...d.data()}))
+      .filter(c=>c.active).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))[0];
+    if(active && (!currentChat || currentChat.id!==active.id)){
+      currentChat = active; searching=false;
+      const other = active.names.find(n=>n!==myName()) || "شخص";
+      $("randomStatus").textContent = `اتصلت مع ${other} بسوالف ${CAT_AR[active.cat]} 🎉`;
+      setRandomUI(); renderPrivate();
+    } else if(!active && currentChat){
+      currentChat=null;
+      $("randomStatus").textContent = "الطرف الثاني أنهى المحادثة. ابحث عن شخص جديد؟";
+      setRandomUI();
+    }
+  });
+}
+
+/* مطابقة: اللي يوزره أصغر أبجدياً هو اللي ينشئ المحادثة عشان ما تتكرر */
+onSnapshot(collection(db,"waiting"),async snap=>{
+  if(!searching || !user || claiming) return;
+  const others = snap.docs.map(d=>d.data())
+    .filter(w=>w.uid!==user.uid && w.cat===cat && user.uid < w.uid);
+  if(!others.length) return;
+  claiming = true;
+  const other = others[0];
+  try{
+    await runTransaction(db, async tx=>{
+      const otherRef = doc(db,"waiting",other.uid);
+      const otherSnap = await tx.get(otherRef);
+      if(!otherSnap.exists()) throw "gone";
+      tx.delete(otherRef);
+      tx.delete(doc(db,"waiting",user.uid));
+      tx.set(doc(collection(db,"chats")),{
+        participants:[user.uid,other.uid],
+        names:[myName(),other.name],
+        cat, active:true, createdAt:serverTimestamp()
+      });
+    });
+  }catch(e){ /* الشخص انربط مع غيري، أكمل انتظار */ }
+  claiming = false;
+});
+
+async function startSearch(){
+  searching = true;
+  $("randomStatus").textContent = `جاري البحث عن شخص بسوالف ${CAT_AR[cat]}...`;
+  setRandomUI();
+  await setDoc(doc(db,"waiting",user.uid),{uid:user.uid,name:myName(),cat,createdAt:serverTimestamp()});
+}
+async function endChat(next){
+  if(currentChat){
+    try{ await updateDoc(doc(db,"chats",currentChat.id),{active:false}); }catch(e){}
+    currentChat = null;
+  }
+  if(searching){
+    searching = false;
+    try{ await deleteDoc(doc(db,"waiting",user.uid)); }catch(e){}
+  }
+  if(next) startSearch();
+  else { $("randomStatus").textContent = "اختر لعبة من تحت ثم ابحث عن شخص يسولف معك عنها."; setRandomUI(); }
+}
+$("findBtn").onclick = startSearch;
+$("nextBtn").onclick = ()=>endChat(true);
+$("stopBtn").onclick = ()=>endChat(false);
+
+async function sendPrivate(){
+  const text = $("privateText").value.trim();
+  if(!text||!currentChat) return;
+  $("privateText").value="";
+  try{
+    await addDoc(collection(db,"privateMessages"),
+      {chatId:currentChat.id,uid:user.uid,name:myName(),text,createdAt:serverTimestamp()});
+  }catch(e){ alert("ما انرسلت: "+e.code); }
+}
+$("privateSendBtn").onclick = sendPrivate;
+$("privateText").onkeydown = e=>{ if(e.key==="Enter") sendPrivate(); };
+
+/* ===== الحسابات ===== */
+const toEmail = n => n.trim().toLowerCase() + "@game.local";
+$("loginBtn").onclick = async () => {
+  try{ await signInWithEmailAndPassword(auth,toEmail($("username").value),$("password").value); }
+  catch(e){ $("msg").textContent="اليوزر أو الباسورد غلط"; }
+};
+$("registerBtn").onclick = async () => {
+  if(!/^[a-zA-Z0-9_]{3,20}$/.test($("username").value.trim()))
+    return $("msg").textContent="اليوزر إنجليزي وأرقام، ٣ إلى ٢٠ حرف";
+  try{ await createUserWithEmailAndPassword(auth,toEmail($("username").value),$("password").value); }
+  catch(e){ $("msg").textContent = e.code==="auth/email-already-in-use" ? "اليوزر مسجل، سجل دخول" : "الباسورد لازم ٦ أحرف أو أكثر"; }
+};
+$("logoutBtn").onclick = async () => { await endChat(false); signOut(auth); };
+
+onAuthStateChanged(auth,u=>{
+  user=u;
+  $("auth").style.display = u?"none":"block";
+  $("userBar").style.display = u?"block":"none";
+  $("randomCard").style.display = u?"block":"none";
+  $("chatCard").style.display = u?"block":"none";
+  if(u){ $("player").textContent=myName(); listenMyChats(); }
+  renderChat();
+});
+</script>
+</body>
+</html>
